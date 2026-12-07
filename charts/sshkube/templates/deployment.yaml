@@ -1,16 +1,27 @@
 ---
+{{- /*
+  SSH host keys are generated once at first install and then preserved:
+  lookup finds the existing secret and re-uses its data on every upgrade.
+  resource-policy: keep ensures helm never deletes it (uninstall / reinstall).
+  NOTE: lookup returns nothing under `helm template` / --dry-run, so keys appear "new" there.
+  genPrivateKey can't produce OpenSSH-format ed25519, so only rsa/ecdsa are generated.
+*/}}
+{{- $hostkeys := printf "%s-hostkeys" .Release.Name }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $hostkeys }}
 apiVersion: v1
-kind: PersistentVolumeClaim
+kind: Secret
 metadata:
-  name: {{ .Release.Name }}-hostkeys
-spec:
-  accessModes:
-  - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
-  storageClassName: {{ (.Values.storage | default dict).class }}
-  volumeMode: Filesystem
+  name: {{ $hostkeys }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+{{- if and $existing $existing.data }}
+  {{- toYaml $existing.data | nindent 2 }}
+{{- else }}
+  ssh_host_rsa_key: {{ genPrivateKey "rsa" | b64enc }}
+  ssh_host_ecdsa_key: {{ genPrivateKey "ecdsa" | b64enc }}
+{{- end }}
 ---
 apiVersion: v1
 data:
@@ -72,9 +83,9 @@ spec:
           name: tcp-22
           protocol: TCP
         volumeMounts:
-        - mountPath: /data/ssh-host-keys
+        - mountPath: /data/ssh-host-keys/etc/ssh
           name: hostkeys
-          subPath: data
+          readOnly: true
         - mountPath: /data/users
           name: github-users
           subPath: content
@@ -83,8 +94,9 @@ spec:
       serviceAccountName: {{ .Release.Name }}
       volumes:
       - name: hostkeys
-        persistentVolumeClaim:
-          claimName: {{ .Release.Name }}-hostkeys
+        secret:
+          secretName: {{ .Release.Name }}-hostkeys
+          defaultMode: 0400
       - configMap:
           name: {{ .Release.Name }}-github-users
         name: github-users

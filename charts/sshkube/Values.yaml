@@ -3,8 +3,5 @@ ingress:
   domain: sshkube.daniel-pc.u8sand.net
   certResolver: prod
 
-storage:
-  class: ''
-
 githubUsers: |
   u8sand
